@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Carte Mobile</title>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster/dist/MarkerCluster.css"/>
+
+<style>
+
+body { margin:0; font-family: Arial; }
+
+#map { height: 100vh; }
+
+/* 🔥 Bottom sheet */
+#panel {
+  position: fixed;
+  bottom: -300px;
+  left: 0;
+  width: 100%;
+  height: 300px;
+  background: white;
+  border-top-left-radius: 15px;
+  border-top-right-radius: 15px;
+  box-shadow: 0 -2px 10px rgba(0,0,0,0.3);
+  padding: 15px;
+  transition: 0.3s;
+  overflow-y: auto;
+}
+
+#panel.open {
+  bottom: 0;
+}
+
+#handle {
+  width: 40px;
+  height: 5px;
+  background: grey;
+  border-radius: 5px;
+  margin: auto;
+  margin-bottom: 10px;
+}
+
+/* bouton géoloc */
+.locate-btn {
+  background: white;
+  padding: 14px;
+  font-size: 22px;
+  border-radius: 10px;
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="map"></div>
+
+<div id="panel">
+  <div id="handle"></div>
+  <div id="content"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster/dist/leaflet.markercluster.js"></script>
+
+<script>
+
+const API_URL = "https://script.google.com/macros/s/AKfycbwftOih95jjdQRT3if2z9Tkowm2gJQxZa8ZdwVK-Acc1TOReFEnO9fn8V-CD3rglSzT1w/exec";
+
+
+
+
+
+
+const colors = {
+  "Hôtel": "blue",
+  "CEREMA": "red",
+  "CEI": "green",
+  "CER": "orange",
+  "Parking autre": "purple",
+  "Restaurant": "brown",
+  "Autre": "grey"
+};
+
+// carte
+const map = L.map('map').setView([46.8, 2.5], 6);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+const clusters = L.markerClusterGroup();
+
+// 📍 géoloc
+let userMarker;
+
+function locateUser() {
+  navigator.geolocation.getCurrentPosition(pos => {
+    const latlng = [pos.coords.latitude, pos.coords.longitude];
+
+    if (!userMarker) {
+      userMarker = L.marker(latlng).addTo(map);
+    } else {
+      userMarker.setLatLng(latlng);
+    }
+
+    map.setView(latlng, 14);
+  });
+}
+
+navigator.geolocation.watchPosition(pos => {
+  const latlng = [pos.coords.latitude, pos.coords.longitude];
+
+  if (!userMarker) {
+    userMarker = L.marker(latlng).addTo(map);
+  } else {
+    userMarker.setLatLng(latlng);
+  }
+});
+
+// bouton géoloc
+const control = L.control({position: 'topleft'});
+control.onAdd = function() {
+  const div = L.DomUtil.create('div', 'locate-btn');
+  div.innerHTML = "📍";
+  div.onclick = locateUser;
+  return div;
+};
+control.addTo(map);
+
+// 🔥 panneau
+const panel = document.getElementById("panel");
+const content = document.getElementById("content");
+
+function openPanel(data) {
+
+  content.innerHTML = `
+    <h3>${data["Type de point d'intérêt"]}</h3>
+
+    <p>
+      <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(data["Adresse"])}" target="_blank">
+        📍 ${data["Adresse"]}
+      </a>
+    </p>
+
+    <p>👤 ${data["Contact(s)"]}</p>
+
+    <p>
+      <a href="tel:${data["Téléphone(s)"]}">
+        📞 ${data["Téléphone(s)"]}
+      </a>
+    </p>
+
+    <p>⭐ ${data["Avis"]}</p>
+
+    <p>📅 ${data["Date de la dernière visite"]}</p>
+
+    <p>${data["Commentaires"]}</p>
+  `;
+
+  panel.classList.add("open");
+}
+
+// fermer panneau en cliquant carte
+map.on('click', () => panel.classList.remove("open"));
+
+// 📊 données
+fetch(API_URL)
+.then(res => res.json())
+.then(data => {
+
+  data.forEach(item => {
+
+    const lat = item["Latitude"];
+    const lon = item["Longitude"];
+    if (!lat || !lon) return;
+
+    const marker = L.circleMarker([lat, lon], {
+      radius: 12,
+      color: colors[item["Type de point d'intérêt"]] || "black"
+    });
+
+    marker.on('click', () => openPanel(item));
+
+    clusters.addLayer(marker);
+  });
+
+  map.addLayer(clusters);
+
+});
+
+// 📌 long clic → formulaire
+let timer;
+
+map.on('mousedown', function(e) {
+  timer = setTimeout(async () => {
+
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${e.latlng.lat}&lon=${e.latlng.lng}`;
+    const res = await fetch(url);
+    const data = await res.json();
+
+    navigator.clipboard.writeText(data.display_name);
+
+    window.open("https://docs.google.com/forms/d/e/1FAIpQLSfEX_UE8x8YAh7RypfVLBaZdMAH_u85SIJFnJKfZ3tSc_bpxw/viewform");
+
+  }, 800);
+});
+
+map.on('mouseup', () => clearTimeout(timer));
+
+</script>
+
+</body>
+</html>
